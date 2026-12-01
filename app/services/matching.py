@@ -1,9 +1,10 @@
 """Deterministic candidate scoring plus the hard filter for rejected pairs.
 
 Scoring is a pure function of (demand, enterprise) so a rerun reproduces the
-same numbers; only the hard filter changes what enters a run. The filter reads
-every ``reject`` review recorded for the demand, which is what makes a rejected
-combination disappear from later runs.
+same numbers; only the hard filter changes what enters a run. The filter anchors
+a rejection on two independent records - the live ``reject`` review row and the
+candidate row's own ``review_status`` - so rewriting or soft-deleting one of them
+cannot make a rejected combination reappear in a later run.
 """
 
 import hashlib
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import (
     MATCH_STATUS_PENDING,
+    MATCH_STATUS_REJECTED,
     REVIEW_ACTION_REJECT,
     Demand,
     Enterprise,
@@ -93,13 +95,25 @@ def score_pair(
 
 
 def rejected_enterprise_ids(session: Session, demand_id: uuid.UUID) -> set[uuid.UUID]:
-    """Enterprise ids that were rejected for this demand at least once."""
-    stmt = select(MatchReview.candidate_enterprise_id).where(
+    """Enterprise ids that were rejected for this demand at least once.
+
+    Two anchors are unioned so the filter survives bookkeeping on either row:
+
+    1. live ``MatchReview`` rows whose action is ``reject``;
+    2. candidate rows of this demand whose ``review_status`` is ``rejected``,
+       which keeps working after the review row is rewritten or soft-deleted.
+    """
+    review_stmt = select(MatchReview.candidate_enterprise_id).where(
         MatchReview.demand_id == demand_id,
         MatchReview.action == REVIEW_ACTION_REJECT,
         MatchReview.deleted_at.is_(None),
     )
-    return set(session.scalars(stmt).all())
+    candidate_stmt = select(MatchCandidate.candidate_enterprise_id).where(
+        MatchCandidate.demand_id == demand_id,
+        MatchCandidate.review_status == MATCH_STATUS_REJECTED,
+        MatchCandidate.deleted_at.is_(None),
+    )
+    return set(session.scalars(review_stmt).all()) | set(session.scalars(candidate_stmt).all())
 
 
 @dataclass(frozen=True)

@@ -91,7 +91,7 @@ python -m uvicorn app.main:app --port 8080
 python -m pytest -q
 ```
 
-预期输出末行：`36 passed`。按文件分布：AC1 四条、AC2 七条、AC3 四条、AC4 七条、
+预期输出末行：`37 passed`。按文件分布：AC1 四条、AC2 七条、AC3 五条、AC4 七条、
 候选列表六条、later 两条、请求契约五条、迁移一条。
 
 可选：在真实 PostgreSQL 16 上复核迁移与全量用例（连接串只从环境变量读取，脚本不打印地址与口令）：
@@ -194,6 +194,8 @@ python scripts/check_pg16.py
 - 惩罚：哈希落入 0.78–0.93 记 8 分（近 6 个月 1 次报价超时），大于 0.93 记 12 分（近 12 个月 2 次接洽未响应），并写入 `penalty.reason`。
 - 硬过滤：按**需求维度**汇总所有 `reject` 记录，重跑时排除这些企业；`adopt` 不参与过滤，
   `later` 不影响候选池。不同需求互不影响。
+- 过滤**双锚定**：既看该需求下 `action=reject` 的复核记录，也看历史候选自身的 `review_status=rejected`，
+  两者取并集；因此复核记录被改写或软删后，已驳回的组合不会重新出现在重跑结果里。
 - 候选列表保留历史运行的驳回记录（`review_status=rejected`）以便追溯，只有**重跑**才体现过滤。
 
 ## 10. 与平台其他工单的对接点
@@ -223,7 +225,7 @@ python scripts/check_pg16.py
 
 | 文件 | 内容 |
 | --- | --- |
-| `docs/checks/ac-states.log` | 逐条 AC 的状态项、期望值、实测值与证据文件 |
+| `docs/checks/ac-states.log` | 逐条 AC 的状态项、期望值、实测值与证据文件（含复核记录软删场景） |
 | `docs/checks/pytest-sqlite.log` | 默认路径 `python -m pytest -q` 的原始输出 |
 | `docs/checks/pg16-verify.log` | PostgreSQL 16 上的迁移输出与全量用例原始输出 |
 | `docs/openapi-match-review.yaml` | 两个端点的 OpenAPI 3.1 片段 |
@@ -234,7 +236,7 @@ python scripts/check_pg16.py
 | --- | --- | --- |
 | AC1 | adopt 后生成商机且需求条目变为 connecting | `tests/test_ac1_adopt.py` 4 条 |
 | AC2 | reject 未选原因，或选 other 未填 note，返回 422 | `tests/test_ac2_reject_validation.py` 7 条 |
-| AC3 | 被 reject 的候选在重跑匹配时不再出现 | `tests/test_ac3_rerun_excludes_rejected.py` 4 条 |
+| AC3 | 被 reject 的候选在重跑匹配时不再出现 | `tests/test_ac3_rerun_excludes_rejected.py` 5 条 |
 | AC4 | 非授权员工复核返回 403 | `tests/test_ac4_permissions.py` 7 条 |
 
 ## 14. 已知边界与未做项

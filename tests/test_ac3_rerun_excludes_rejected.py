@@ -2,7 +2,9 @@
 
 import uuid
 
-from app.models import DEMAND_STATUS_MATCHING, Demand
+from sqlalchemy import select
+
+from app.models import DEMAND_STATUS_MATCHING, Demand, MatchReview, now_utc
 
 
 def _rerun(client, seed, demand_id=None) -> dict:
@@ -112,3 +114,25 @@ def test_rerun_requires_an_employee_header(client, seed):
     response = client.post("/api/match/runs", json={"demand_id": str(seed.demand.id)})
     assert response.status_code == 401, response.text
     assert response.json()["error"]["code"] == "reviewer_identity_missing"
+
+
+def test_soft_deleted_review_row_still_excludes_candidate(client, session, seed):
+    """过滤锚定候选自身的 review_status，复核记录软删后该组合仍被排除。"""
+    rejected = seed.candidate("示例乙公司")
+    assert client.post(
+        "/api/match/%s/review" % rejected.id,
+        json={"action": "reject", "reject_reason": "off_topic", "note": "行业方向不匹配"},
+        headers=seed.headers(seed.owner),
+    ).status_code == 200
+
+    reviews = session.scalars(
+        select(MatchReview).where(MatchReview.candidate_id == rejected.id)
+    ).all()
+    assert len(reviews) == 1
+    reviews[0].deleted_at = now_utc()
+    session.commit()
+
+    rerun = _rerun(client, seed)
+    assert rerun["excluded_count"] == 1
+    assert rerun["candidate_count"] == 3
+    assert "示例乙公司" not in _candidate_names(client, rerun["run_id"])

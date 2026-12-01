@@ -30,6 +30,8 @@ AC3 | excluded_combinations 内容 | 示例乙公司 1 条，reason=rejected_pre
 AC3 | 重跑候选名单 | 示例丙公司、示例丁公司、示例戊公司，不含示例乙公司 | 一致 | tests/test_ac3_rerun_excludes_rejected.py::test_rejected_candidate_is_excluded_from_rerun
 AC3 | 历史运行可追溯 | 原运行中示例乙公司 review_status=rejected | rejected | tests/test_ac3_rerun_excludes_rejected.py::test_rejected_candidate_is_excluded_from_rerun
 AC3 | 连续两次 reject 后重跑 | excluded_count=2，candidate_count=2 | 2 / 2 | tests/test_ac3_rerun_excludes_rejected.py::test_rejections_accumulate_across_reruns
+AC3 | 复核记录软删后重跑 | 该企业仍被排除，excluded_count=1，candidate_count=3 | 一致 | tests/test_ac3_rerun_excludes_rejected.py::test_soft_deleted_review_row_still_excludes_candidate
+AC3 | 过滤双锚定 | 复核记录缺失时以候选 review_status=rejected 兜底 | 并集命中 | tests/test_ac3_rerun_excludes_rejected.py::test_soft_deleted_review_row_still_excludes_candidate
 AC3 | 过滤按需求隔离 | 另一需求 excluded_count=0，candidate_count=4 | 0 / 4 | tests/test_ac3_rerun_excludes_rejected.py::test_rejection_filter_is_scoped_to_one_demand
 AC3 | 重跑缺身份 | 401 reviewer_identity_missing | 401 reviewer_identity_missing | tests/test_ac3_rerun_excludes_rejected.py::test_rerun_requires_an_employee_header
 AC4 | 非负责会员经理复核 | 403 reviewer_not_authorized | 403 reviewer_not_authorized | tests/test_ac4_permissions.py::test_member_manager_who_does_not_own_the_demand_is_forbidden
@@ -39,8 +41,8 @@ AC4 | 缺少 X-Employee-Id | 401 reviewer_identity_missing | 401 reviewer_identi
 AC4 | X-Employee-Id 非 UUID | 401 reviewer_identity_missing | 401 reviewer_identity_missing | tests/test_ac4_permissions.py::test_malformed_employee_header_is_unauthenticated
 AC4 | 未登记员工 | 401 reviewer_not_found | 401 reviewer_not_found | tests/test_ac4_permissions.py::test_unknown_employee_is_unauthenticated
 AC4 | 403 请求的副作用 | 商机 0 条、审计 0 条、队列回写 0 条 | 0 / 0 / 0 | tests/test_ac4_permissions.py::test_forbidden_review_has_no_side_effects
-全部 | 默认测试路径 | python -m pytest -q 全绿 | 36 passed in 1.31s | docs/checks/pytest-sqlite.log
-全部 | PostgreSQL 16 复跑 | alembic upgrade head 建表 + 36 passed | 10 张表（9 业务表 + alembic_version），36 passed in 103.64s | docs/checks/pg16-verify.log
+全部 | 默认测试路径 | python -m pytest -q 全绿 | 37 passed | docs/checks/pytest-sqlite.log
+全部 | PostgreSQL 16 复跑 | alembic upgrade head 建表 + 37 passed | 10 张表（9 业务表 + alembic_version），37 passed | docs/checks/pg16-verify.log
 全部 | 候选列表接口 | breakdown/penalty/reasons 齐全，支持状态过滤与分页 | 6 条用例通过 | tests/test_candidates_api.py
 全部 | later 动作 | 保持 pending，deferred_count 递增 | 2 条用例通过 | tests/test_later_action.py
 全部 | 请求契约 | 缺 action、未知字段、note 超长、未知 match、已关闭需求 | 5 条用例通过 | tests/test_contract.py
