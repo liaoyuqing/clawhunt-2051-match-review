@@ -1,0 +1,47 @@
+AC编号 | 状态项 | 期望值 | 实测值 | 证据文件
+AC1 | 商机记录数 | 1 | 1 | tests/test_ac1_adopt.py::test_adopt_creates_opportunity_and_moves_demand_to_connecting
+AC1 | 商机 origin | ai_match | ai_match | tests/test_ac1_adopt.py::test_adopt_creates_opportunity_and_moves_demand_to_connecting
+AC1 | 商机 party_a_enterprise_id | 需求方企业（示例甲公司） | 示例甲公司 | 同上
+AC1 | 商机 party_b_enterprise_id | 候选企业（示例乙公司） | 示例乙公司 | 同上
+AC1 | 商机 stage | staff_follow_up（员工跟进） | staff_follow_up | 同上
+AC1 | 商机 status | open | open | 同上
+AC1 | 商机 estimated_amount_cents | 12000000（需求预算，单位分） | 12000000 | 同上
+AC1 | 响应 demand_status | connecting | connecting | 同上
+AC1 | 需求条目 status（库内复查） | connecting | connecting | 同上
+AC1 | 候选 review_status | adopted | adopted | 同上
+AC1 | 复核记录 match_reviews | 1 条，reviewer_role=member_manager | 1 条，member_manager | 同上
+AC1 | AI 复核队列回写 | 1 条，event=adopt | 1 条，event=adopt | 同上
+AC1 | 审计日志 | 1 条，action=match.review.adopt | 1 条，match.review.adopt | 同上
+AC1 | 响应 reviewed_at 时区 | 以 Z 结尾的 UTC 字符串 | 以 Z 结尾 | 同上
+AC1 | 商机经理可采纳 | 200 | 200 | tests/test_ac1_adopt.py::test_business_manager_can_adopt
+AC1 | 主管可采纳 | 200 | 200 | tests/test_ac1_adopt.py::test_supervisor_can_adopt
+AC1 | 同一候选二次采纳 | 409 match_already_reviewed | 409 match_already_reviewed | tests/test_ac1_adopt.py::test_second_adopt_on_same_match_is_rejected_with_409
+AC1 | 二次采纳后商机总数 | 1 | 1 | tests/test_ac1_adopt.py::test_second_adopt_on_same_match_is_rejected_with_409
+AC2 | reject 未选原因 | 422 review_reject_reason_required | 422 review_reject_reason_required | tests/test_ac2_reject_validation.py::test_reject_without_reason_returns_422
+AC2 | reject 选 other 未填 note | 422 review_note_required | 422 review_note_required | tests/test_ac2_reject_validation.py::test_reject_other_without_note_returns_422
+AC2 | reject 选 other 填空白 note | 422 review_note_required | 422 review_note_required | tests/test_ac2_reject_validation.py::test_reject_other_with_blank_note_returns_422
+AC2 | reject_reason 取未知枚举 | 422 request_validation_failed | 422 request_validation_failed | tests/test_ac2_reject_validation.py::test_reject_with_unknown_reason_returns_422
+AC2 | adopt 携带 reject_reason | 422 reject_reason_not_allowed | 422 reject_reason_not_allowed | tests/test_ac2_reject_validation.py::test_adopt_with_reject_reason_returns_422
+AC2 | 合法 reject 的效果 | 200，候选 rejected，不生成商机 | 200，opportunity 为 null | tests/test_ac2_reject_validation.py::test_valid_reject_marks_candidate_without_creating_opportunity
+AC2 | 422 请求的副作用 | 审计 0 条、队列回写 0 条、商机 0 条 | 0 / 0 / 0 | tests/test_ac2_reject_validation.py::test_rejected_requests_write_no_audit_or_queue_rows
+AC3 | reject 后重跑 candidate_count | 3 | 3 | tests/test_ac3_rerun_excludes_rejected.py::test_rejected_candidate_is_excluded_from_rerun
+AC3 | reject 后重跑 excluded_count | 1 | 1 | tests/test_ac3_rerun_excludes_rejected.py::test_rejected_candidate_is_excluded_from_rerun
+AC3 | excluded_combinations 内容 | 示例乙公司 1 条，reason=rejected_previously | 示例乙公司 1 条 | tests/test_ac3_rerun_excludes_rejected.py::test_rejected_candidate_is_excluded_from_rerun
+AC3 | 重跑候选名单 | 示例丙公司、示例丁公司、示例戊公司，不含示例乙公司 | 一致 | tests/test_ac3_rerun_excludes_rejected.py::test_rejected_candidate_is_excluded_from_rerun
+AC3 | 历史运行可追溯 | 原运行中示例乙公司 review_status=rejected | rejected | tests/test_ac3_rerun_excludes_rejected.py::test_rejected_candidate_is_excluded_from_rerun
+AC3 | 连续两次 reject 后重跑 | excluded_count=2，candidate_count=2 | 2 / 2 | tests/test_ac3_rerun_excludes_rejected.py::test_rejections_accumulate_across_reruns
+AC3 | 过滤按需求隔离 | 另一需求 excluded_count=0，candidate_count=4 | 0 / 4 | tests/test_ac3_rerun_excludes_rejected.py::test_rejection_filter_is_scoped_to_one_demand
+AC3 | 重跑缺身份 | 401 reviewer_identity_missing | 401 reviewer_identity_missing | tests/test_ac3_rerun_excludes_rejected.py::test_rerun_requires_an_employee_header
+AC4 | 非负责会员经理复核 | 403 reviewer_not_authorized | 403 reviewer_not_authorized | tests/test_ac4_permissions.py::test_member_manager_who_does_not_own_the_demand_is_forbidden
+AC4 | 跨组织主管复核 | 403 reviewer_not_authorized | 403 reviewer_not_authorized | tests/test_ac4_permissions.py::test_supervisor_from_another_org_is_forbidden
+AC4 | 停用员工复核 | 403 reviewer_not_authorized | 403 reviewer_not_authorized | tests/test_ac4_permissions.py::test_inactive_employee_is_forbidden
+AC4 | 缺少 X-Employee-Id | 401 reviewer_identity_missing | 401 reviewer_identity_missing | tests/test_ac4_permissions.py::test_missing_employee_header_is_unauthenticated
+AC4 | X-Employee-Id 非 UUID | 401 reviewer_identity_missing | 401 reviewer_identity_missing | tests/test_ac4_permissions.py::test_malformed_employee_header_is_unauthenticated
+AC4 | 未登记员工 | 401 reviewer_not_found | 401 reviewer_not_found | tests/test_ac4_permissions.py::test_unknown_employee_is_unauthenticated
+AC4 | 403 请求的副作用 | 商机 0 条、审计 0 条、队列回写 0 条 | 0 / 0 / 0 | tests/test_ac4_permissions.py::test_forbidden_review_has_no_side_effects
+全部 | 默认测试路径 | python -m pytest -q 全绿 | 36 passed in 1.31s | docs/checks/pytest-sqlite.log
+全部 | PostgreSQL 16 复跑 | alembic upgrade head 建表 + 36 passed | 10 张表（9 业务表 + alembic_version），36 passed in 103.64s | docs/checks/pg16-verify.log
+全部 | 候选列表接口 | breakdown/penalty/reasons 齐全，支持状态过滤与分页 | 6 条用例通过 | tests/test_candidates_api.py
+全部 | later 动作 | 保持 pending，deferred_count 递增 | 2 条用例通过 | tests/test_later_action.py
+全部 | 请求契约 | 缺 action、未知字段、note 超长、未知 match、已关闭需求 | 5 条用例通过 | tests/test_contract.py
+全部 | 迁移 | alembic upgrade head 生成 9 张业务表 | 1 条用例通过 | tests/test_migration.py

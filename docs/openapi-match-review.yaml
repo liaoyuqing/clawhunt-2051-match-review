@@ -1,0 +1,754 @@
+openapi: 3.1.0
+info:
+  title: 供需匹配复核接口（S3-MATCH-029）
+  version: 1.0.0
+  description: |
+    匹配运行的候选查询与逐条复核。复核人须为该需求负责的会员经理，
+    或同组织同站点的商机经理 / 主管；身份由平台网关注入，
+    本片段以请求头 X-Employee-Id 表达该身份。
+    所有时间均为 UTC，序列化为带 Z 的 ISO-8601 字符串。
+    错误响应统一为 {error: {code, message, details}}。
+servers:
+  - url: /
+paths:
+  /api/match/runs/{run_id}/candidates:
+    get:
+      operationId: listMatchCandidates
+      summary: 查询一次匹配运行的候选企业
+      description: |
+        按 total_score 降序返回候选；每个候选带分项得分 breakdown、
+        惩罚 penalty、理由 reasons 与复核状态。列表保留历史驳回记录以便追溯，
+        重跑时的排除逻辑不改变已存在运行的候选集合。
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          description: 匹配运行 ID（UUID）
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          description: 按复核状态过滤；省略时返回全部候选
+          schema:
+            $ref: "#/components/schemas/ReviewStatus"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: 候选列表
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CandidateListResponse"
+              examples:
+                list:
+                  summary: 混有惩罚与驳回历史的候选列表
+                  value:
+                    run_id: 0b7f5d9c-1d2e-4a6b-8c9d-2f3142536475
+                    demand_id: 5a6b7c8d-9e0f-4a1b-8c2d-3e4f50617283
+                    demand_title: 示例需求：产线设备采购与现场安装
+                    demand_status: matching
+                    algorithm_version: match-mvp-1
+                    generated_at: "2026-05-06T08:30:00Z"
+                    total: 4
+                    returned: 4
+                    items:
+                      - match_id: 7c8d9e0f-1a2b-4c3d-8e4f-5061728394a5
+                        run_id: 0b7f5d9c-1d2e-4a6b-8c9d-2f3142536475
+                        enterprise:
+                          id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                          name: 示例丁公司
+                          industry: 装备制造
+                          scale_band: 大型
+                          region: 华北
+                        breakdown:
+                          industry: 28
+                          scale: 19
+                          region: 9
+                          capability: 13
+                          timing: 8
+                          subtotal: 77
+                        penalty:
+                          points: 0
+                          reason: null
+                        total_score: 77
+                        reasons:
+                          - 行业方向一致，主营同为装备制造
+                          - 规模档位匹配（大型）
+                          - 服务区域覆盖华北
+                        review_status: pending
+                        deferred_count: 0
+                        reviewed_at: null
+                        last_review: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/RequestInvalid"
+  /api/match/{match_id}/review:
+    post:
+      operationId: submitMatchReview
+      summary: 对单条候选提交复核动作
+      description: |
+        adopt：生成商机（origin=ai_match，party_a=需求方企业，party_b=候选企业，
+        stage=staff_follow_up），需求条目状态改为 connecting，候选状态 adopted；
+        reject：reject_reason 必填，取 other 时 note 必填，候选状态 rejected，
+        该组合在后续重跑中被硬过滤排除；
+        later：候选保持 pending，deferred_count 加一，仍在待复核列表。
+        每次复核都回写 AI 复核队列并写审计日志，业务写入与两条回写同事务。
+        adopt 只生成商机，不发送任何对外联系。
+      parameters:
+        - $ref: "#/components/parameters/MatchId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewRequest"
+            examples:
+              adopt:
+                summary: 采纳并生成商机
+                value:
+                  action: adopt
+              reject:
+                summary: 驳回并说明原因
+                value:
+                  action: reject
+                  reject_reason: off_topic
+                  note: 行业方向与需求不符
+              rejectOther:
+                summary: 选择 other 时必须补充说明
+                value:
+                  action: reject
+                  reject_reason: other
+                  note: 该企业在需求区域无服务能力
+              later:
+                summary: 保留在待复核列表
+                value:
+                  action: later
+      responses:
+        "200":
+          description: 复核结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewResponse"
+              examples:
+                adopted:
+                  summary: 采纳后的商机与回写记录
+                  value:
+                    review_id: 3e4f5061-7283-4a5b-9c6d-7e8f90a1b2c3
+                    match_id: 7c8d9e0f-1a2b-4c3d-8e4f-5061728394a5
+                    action: adopt
+                    match_status: adopted
+                    demand_status: connecting
+                    opportunity:
+                      opportunity_id: 9a8b7c6d-5e4f-4a3b-9c2d-1e0f2a3b4c5d
+                      origin: ai_match
+                      stage: staff_follow_up
+                      status: open
+                      party_a_enterprise_id: 2b3c4d5e-6f70-4a1b-8c9d-0e1f2a3b4c5d
+                      party_b_enterprise_id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                      estimated_amount_cents: 12000000
+                      created_at: "2026-05-06T09:12:00Z"
+                    queue_record:
+                      record_id: 4d5e6f70-8192-4a3b-9c4d-5e6f70819203
+                      system: s5_gw
+                      event: adopt
+                    audit_log:
+                      audit_log_id: 5e6f7081-9203-4a4b-9c5d-6e7f80910213
+                      system: s2_audit
+                      action: match.review.adopt
+                    reviewed_at: "2026-05-06T09:12:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: 已复核、商机已存在或需求已关闭
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                alreadyReviewed:
+                  value:
+                    error:
+                      code: match_already_reviewed
+                      message: 该候选已完成复核
+                      details:
+                        match_status: rejected
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /api/match/runs:
+    post:
+      operationId: createMatchRun
+      summary: 为需求重跑匹配（辅助端点）
+      description: |
+        按当前候选池重新打分，并排除该需求所有已 reject 的组合；
+        excluded_count 与被排除组合在响应中给出。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MatchRunCreate"
+      responses:
+        "201":
+          description: 新建的匹配运行
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchRunResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/RequestInvalid"
+components:
+  securitySchemes:
+    EmployeeId:
+      type: apiKey
+      in: header
+      name: X-Employee-Id
+      description: 平台网关注入的员工身份；正式部署移除该头并由网关校验
+  parameters:
+    MatchId:
+      name: match_id
+      in: path
+      required: true
+      description: 候选记录 ID（match_candidates.id，UUID）
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Unauthorized:
+      description: 身份缺失或员工未登记
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            missing:
+              value:
+                error:
+                  code: reviewer_identity_missing
+                  message: 请求头缺少可识别的员工身份
+                  details:
+                    field: X-Employee-Id
+    Forbidden:
+      description: 复核人不是该需求负责的会员经理、商机经理或主管
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            notAuthorized:
+              value:
+                error:
+                  code: reviewer_not_authorized
+                  message: 当前员工无权复核该需求
+                  details:
+                    role: member_manager
+    NotFound:
+      description: 资源不存在或已软删除
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            missing:
+              value:
+                error:
+                  code: match_candidate_not_found
+                  message: 候选记录不存在
+                  details: null
+    RequestInvalid:
+      description: 查询参数或请求体不合法
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            invalid:
+              value:
+                error:
+                  code: request_validation_failed
+                  message: 请求参数不合法
+                  details:
+                    field: status
+    Unprocessable:
+      description: 业务校验失败（驳回缺原因、other 缺说明、非驳回动作带原因）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            reasonRequired:
+              value:
+                error:
+                  code: review_reject_reason_required
+                  message: 驳回必须选择原因
+                  details:
+                    field: reject_reason
+            noteRequired:
+              value:
+                error:
+                  code: review_note_required
+                  message: 选择其他原因时必须填写说明
+                  details:
+                    field: note
+            reasonNotAllowed:
+              value:
+                error:
+                  code: reject_reason_not_allowed
+                  message: 非驳回动作不能携带驳回原因
+                  details:
+                    field: reject_reason
+  schemas:
+    ReviewAction:
+      type: string
+      description: 复核动作
+      enum:
+        - adopt
+        - reject
+        - later
+    RejectReason:
+      type: string
+      description: 驳回原因；other 时必须填 note
+      enum:
+        - off_topic
+        - bad_timing
+        - already_cooperating
+        - other
+    ReviewStatus:
+      type: string
+      description: 候选复核状态
+      enum:
+        - pending
+        - adopted
+        - rejected
+    ReviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - action
+      properties:
+        action:
+          $ref: "#/components/schemas/ReviewAction"
+        reject_reason:
+          description: 仅 action=reject 时允许且必填
+          oneOf:
+            - $ref: "#/components/schemas/RejectReason"
+            - type: "null"
+        note:
+          type: [string, "null"]
+          maxLength: 500
+          description: 自由说明；reject_reason=other 时必填
+    EnterpriseBrief:
+      type: object
+      required:
+        - id
+        - name
+        - industry
+        - scale_band
+        - region
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          examples:
+            - 示例乙公司
+        industry:
+          type: string
+        scale_band:
+          type: string
+        region:
+          type: string
+    ScoreBreakdown:
+      type: object
+      description: 分项得分；权重为 30/20/15/25/10，subtotal 为五项之和
+      required:
+        - industry
+        - scale
+        - region
+        - capability
+        - timing
+        - subtotal
+      properties:
+        industry:
+          type: integer
+          minimum: 0
+          maximum: 30
+        scale:
+          type: integer
+          minimum: 0
+          maximum: 20
+        region:
+          type: integer
+          minimum: 0
+          maximum: 15
+        capability:
+          type: integer
+          minimum: 0
+          maximum: 25
+        timing:
+          type: integer
+          minimum: 0
+          maximum: 10
+        subtotal:
+          type: integer
+          minimum: 0
+          maximum: 100
+    PenaltyInfo:
+      type: object
+      required:
+        - points
+      properties:
+        points:
+          type: integer
+          minimum: 0
+          maximum: 12
+        reason:
+          type: [string, "null"]
+          description: points 大于 0 时必有值
+    ReviewSummary:
+      type: object
+      required:
+        - review_id
+        - action
+        - reviewer_employee_id
+        - reviewer_role
+        - reviewed_at
+      properties:
+        review_id:
+          type: string
+          format: uuid
+        action:
+          $ref: "#/components/schemas/ReviewAction"
+        reject_reason:
+          oneOf:
+            - $ref: "#/components/schemas/RejectReason"
+            - type: "null"
+        note:
+          type: [string, "null"]
+        reviewer_employee_id:
+          type: string
+          format: uuid
+        reviewer_name:
+          type: [string, "null"]
+        reviewer_role:
+          type: string
+          enum:
+            - member_manager
+            - business_manager
+            - supervisor
+        reviewed_at:
+          type: string
+          format: date-time
+    CandidateItem:
+      type: object
+      required:
+        - match_id
+        - run_id
+        - enterprise
+        - breakdown
+        - penalty
+        - total_score
+        - reasons
+        - review_status
+        - deferred_count
+      properties:
+        match_id:
+          type: string
+          format: uuid
+        run_id:
+          type: string
+          format: uuid
+        enterprise:
+          $ref: "#/components/schemas/EnterpriseBrief"
+        breakdown:
+          $ref: "#/components/schemas/ScoreBreakdown"
+        penalty:
+          $ref: "#/components/schemas/PenaltyInfo"
+        total_score:
+          type: integer
+          description: subtotal 减去 penalty.points
+        reasons:
+          type: array
+          items:
+            type: string
+        review_status:
+          $ref: "#/components/schemas/ReviewStatus"
+        deferred_count:
+          type: integer
+          minimum: 0
+        reviewed_at:
+          type: [string, "null"]
+          format: date-time
+        last_review:
+          oneOf:
+            - $ref: "#/components/schemas/ReviewSummary"
+            - type: "null"
+    CandidateListResponse:
+      type: object
+      required:
+        - run_id
+        - demand_id
+        - demand_title
+        - demand_status
+        - algorithm_version
+        - generated_at
+        - total
+        - returned
+        - items
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        demand_id:
+          type: string
+          format: uuid
+        demand_title:
+          type: string
+        demand_status:
+          type: string
+          enum:
+            - draft
+            - matching
+            - connecting
+            - closed
+        algorithm_version:
+          type: string
+        generated_at:
+          type: string
+          format: date-time
+        total:
+          type: integer
+          description: 该运行候选总数（不受过滤影响）
+        returned:
+          type: integer
+          description: 本次返回条数
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CandidateItem"
+    OpportunitySummary:
+      type: object
+      required:
+        - opportunity_id
+        - origin
+        - stage
+        - status
+        - party_a_enterprise_id
+        - party_b_enterprise_id
+        - estimated_amount_cents
+        - created_at
+      properties:
+        opportunity_id:
+          type: string
+          format: uuid
+        origin:
+          type: string
+          enum:
+            - ai_match
+        stage:
+          type: string
+          enum:
+            - staff_follow_up
+        status:
+          type: string
+        party_a_enterprise_id:
+          type: string
+          format: uuid
+          description: 需求方企业
+        party_b_enterprise_id:
+          type: string
+          format: uuid
+          description: 候选企业
+        estimated_amount_cents:
+          type: integer
+          description: 预估金额，单位分
+        created_at:
+          type: string
+          format: date-time
+    QueueRecordSummary:
+      type: object
+      required:
+        - record_id
+        - system
+        - event
+      properties:
+        record_id:
+          type: string
+          format: uuid
+        system:
+          type: string
+          enum:
+            - s5_gw
+        event:
+          type: string
+          enum:
+            - adopt
+            - reject
+            - later
+    AuditRecordSummary:
+      type: object
+      required:
+        - audit_log_id
+        - system
+        - action
+      properties:
+        audit_log_id:
+          type: string
+          format: uuid
+        system:
+          type: string
+          enum:
+            - s2_audit
+        action:
+          type: string
+          examples:
+            - match.review.reject
+    ReviewResponse:
+      type: object
+      required:
+        - review_id
+        - match_id
+        - action
+        - match_status
+        - demand_status
+        - queue_record
+        - audit_log
+        - reviewed_at
+      properties:
+        review_id:
+          type: string
+          format: uuid
+        match_id:
+          type: string
+          format: uuid
+        action:
+          $ref: "#/components/schemas/ReviewAction"
+        match_status:
+          $ref: "#/components/schemas/ReviewStatus"
+        demand_status:
+          type: string
+          enum:
+            - draft
+            - matching
+            - connecting
+            - closed
+        opportunity:
+          oneOf:
+            - $ref: "#/components/schemas/OpportunitySummary"
+            - type: "null"
+          description: 仅 adopt 成功时返回
+        queue_record:
+          $ref: "#/components/schemas/QueueRecordSummary"
+        audit_log:
+          $ref: "#/components/schemas/AuditRecordSummary"
+        reviewed_at:
+          type: string
+          format: date-time
+    MatchRunCreate:
+      type: object
+      additionalProperties: false
+      required:
+        - demand_id
+      properties:
+        demand_id:
+          type: string
+          format: uuid
+    ExcludedCombination:
+      type: object
+      required:
+        - demand_id
+        - candidate_enterprise_id
+        - reason
+      properties:
+        demand_id:
+          type: string
+          format: uuid
+        candidate_enterprise_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          enum:
+            - rejected_previously
+    MatchRunResponse:
+      type: object
+      required:
+        - run_id
+        - demand_id
+        - algorithm_version
+        - candidate_count
+        - excluded_count
+        - excluded_combinations
+        - created_at
+      properties:
+        run_id:
+          type: string
+          format: uuid
+        demand_id:
+          type: string
+          format: uuid
+        algorithm_version:
+          type: string
+        candidate_count:
+          type: integer
+        excluded_count:
+          type: integer
+        excluded_combinations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExcludedCombination"
+        created_at:
+          type: string
+          format: date-time
+    ErrorBody:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details: {}
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+security:
+  - EmployeeId: []

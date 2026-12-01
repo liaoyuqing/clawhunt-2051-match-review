@@ -1,0 +1,14 @@
+target: postgresql+psycopg database=dazi_test16 schema=match_review_2051 (host hidden)
+server: PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+extensions: plpgsql 1.0, vector 0.8.7
+$ python -m alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_match_review, match review
+exit=0
+migrated tables: 10, missing: []
+match_candidates columns: candidate_enterprise_id, capability_score, created_at, created_by, deferred_count, deleted_at, demand_id, id, industry_score, org_id, penalty, penalty_reason, reasons, region_score, review_status, reviewed_at, run_id, scale_score, site_id, timing_score, total_score, updated_at
+$ python -m pytest -q
+....................................                                     [100%]
+36 passed in 104.55s (0:01:44)
+exit=0

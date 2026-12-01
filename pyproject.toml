@@ -1,0 +1,9 @@
+[project]
+name = "match-review-api"
+version = "1.0.0"
+description = "供需匹配复核接口：候选列表与采纳 / 驳回 / 稍后复核"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]
